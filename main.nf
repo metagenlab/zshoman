@@ -40,6 +40,7 @@ include { PIGZ_COMPRESS as PIGZ_COMPRESS_2             } from './modules/nf-core
 include { PRODIGAL                                     } from './modules/nf-core/prodigal/main'
 include { SEQTK_SUBSEQ                                 } from './modules/nf-core/seqtk/subseq/main'
 include { SPADES                                       } from './modules/nf-core/spades/main'
+include { CATPACK_CONTIGS                              } from './modules/local/catpack/contigs/main' 
 include { validateParameters ; paramsSummaryLog ; samplesheetToList } from 'plugin/nf-schema'
 
 
@@ -228,9 +229,20 @@ workflow {
             to_do: true
         }
 
-        contig_classification = CLASSIFY_4CAC(assembly_graph_and_paths.to_do).classification
+        CLASSIFY_4CAC(assembly_graph_and_paths.to_do).classification
 
-        filtered_assembly = FILTER_SCAFFOLDS(scaffolds.join(contig_classification)).all_scaffolds
+        // We need to redo filtering for the samples for which we need to classify the contigs
+        contig_classification = CLASSIFY_4CAC.out.classification.mix(
+            assembly_graph_and_paths.done.map { it ->
+                [it[0], file("${outdir_abs}/${it[0].id}/4cac/4CAC_classification.fasta")]
+            }
+        )
+        
+        samples_filtering = scaffolds.join(contig_classification).branch { it ->
+            done: params.resume_from_output && file("${outdir_abs}/${it[0].id}/genes").isDirectory() && file("${outdir_abs}/${it[0].id}/contig_taxonomy").isDirectory()
+            to_do: true
+        }
+        filtered_assembly = FILTER_SCAFFOLDS(samples_filtering.to_do).all_scaffolds
         ASSEMBLY_STATS(filtered_assembly)
 
         /////////////////////////////////////
@@ -263,12 +275,12 @@ workflow {
             CHECKM2(bins).checkm2
         }
 
-        prokaryotic_genes = PRODIGAL(FILTER_SCAFFOLDS.out.prok_scaffolds, "gff")
+        prokaryotic_genes = PRODIGAL(FILTER_SCAFFOLDS.out.prok_scaffolds.filter {it -> !file("${outdir_abs}/${it[0].id}/genes").isDirectory()}, "gff")
         // We only predict eukaryotic genes if there are any (i.e. file is not empty)
         // this channel will therefore not contain all the samples, but it's fine
         // as we mix it back with the prokaryotic_genes channel afterwards.
         eukaryotic_genes = METAEUK_EASYPREDICT(
-            FILTER_SCAFFOLDS.out.euk_scaffolds.filter { it -> it[1].size() > 0 },
+            FILTER_SCAFFOLDS.out.euk_scaffolds.filter { it -> it[1].size() > 0 && !file("${outdir_abs}/${it[0].id}/genes").isDirectory()},
             params.metaeuk_db,
         )
 
@@ -307,6 +319,8 @@ workflow {
             }
         )
 
+        // We first gather the prokaryotic and eukaryotic proteins together
+        CATPACK_CONTIGS(filtered_assembly.join(prokaryotic_genes_aa.join(eukaryotic_genes_aa, remainder: true)), params.cat_dbdir)
 
         if (!params.skip_gene_catalog) {
             //////////////////
