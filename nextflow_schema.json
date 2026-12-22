@@ -135,6 +135,11 @@
           "default": "null/eggnog/eggnog_proteins.dmnd",
           "format": "file-path"
         },
+        "cat_dbdir": {
+          "type": "string",
+          "default": "null/cat_bat_2026",
+          "format": "directory-path"
+        },
         "phanta_dir": {
           "type": "string",
           "default": "/pkg/phanta"
