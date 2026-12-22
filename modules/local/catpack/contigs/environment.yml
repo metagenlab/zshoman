@@ -1,0 +1,6 @@
+---
+# yaml-language-s channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - bioconda::cat=7.0.0b0-0
